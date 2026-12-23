@@ -6,7 +6,7 @@ This chapter is for the administrators who install the app and decide who may us
 
 | You need | For |
 |---|---|
-| **Adobe Commerce as a Cloud Service** (PaaS and Magento Open Source are not supported) | everything |
+| **Adobe Commerce as a Cloud Service** (Magento Open Source are not supported) | everything |
 | An Adobe Developer Console project with an App Builder workspace, the **Adobe Commerce as a Cloud Service** API and an **OAuth Server-to-Server** credential | the app's access to the store |
 | An Admin role for the credential's technical account ([12.6](#126-the-technical-accounts-role)) | what the tools may read and change |
 | An API key of at least one AI provider: **[Anthropic](https://platform.claude.com/docs/en/api/overview)** or **[OpenAI](https://developers.openai.com/api/docs/quickstart)** | every chat message |
