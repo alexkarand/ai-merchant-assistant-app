@@ -1,0 +1,53 @@
+# 05. Confirmations (write flow)
+
+Spec: 1.3 step 6, 3.3, 6.5, 7.2.2, 8.4.3, 8.5, D5, D9, D34, D37, D92, D136, D144.
+
+**Preconditions**: settings baseline; `{ADMIN_FULL}`. Use `{SKU_A}` price changes; record the
+original price and restore it after the table.
+
+| ID | Case | Steps / input | Expected | P | Auto |
+|---|---|---|---|---|---|
+| CNF-001 | Preview never writes | "Set the price of {SKU_A} to 99". Check the product in the Admin. | Card shown; product price unchanged. | 1 | PW |
+| CNF-002 | Confirm applies | Click **Confirm**. | *Working…*, then *Updated price on SKU {SKU_A}.* Product price is 99 in the Admin. The buttons go away; the card is grey with *CONFIRMED* (D133). | 1 | PW |
+| CNF-003 | Cancel discards | Prepare "Set the price of {SKU_A} to 98"; click **Cancel**. | *Cancelled - no changes were made.* (no job, returned at once). Price unchanged. | 1 | PW |
+| CNF-004 | Used confirmation expires | After CNF-002, replay the same confirmation (API: `POST chat {"confirmation_id": "<id>", "confirm": true}`). | `{"type":"error","text":"This confirmation has expired. Please repeat your request."}` | 1 | API |
+| CNF-005 | Cancelled confirmation expires | Replay a cancelled id with `confirm: true`. | Expired text. | 2 | API |
+| CNF-006 | Expiry after `confirm.preview_minutes` | Prepare a write; wait 5 min 10 s. Then post its `confirmation_id` with `confirm: true` (API). | The card turns grey with *EXPIRED*, without buttons or countdown (D92, D133); the API answers the expired text; no change. | 2 | PW |
+| CNF-007 | Cancel after expiry | Prepare; wait 5 min 10 s. Then post its `confirmation_id` with `confirm: false` (API). | The expired card has no **Cancel** (D92, D133); the API answers the expired text. | 3 | PW |
+| CNF-008 | Double Confirm | Prepare; send two `confirm: true` requests at once (API) or double-click via script. | One gets `202 pending`, the other *This change is already being applied. Please wait for the result.* Change applied once. | 1 | API |
+| CNF-009 | Failed execute can be retried | Prepare "Set the stock of {QA_SKU_STOCK} at {SOURCE_1} to 10"; disable/delete the source item or make Commerce fail (e.g. delete the product) before Confirm. | Red error (Commerce API error); the card's buttons become active again; a second Confirm is accepted while the preview is valid (and fails again or succeeds). Never applied twice. | 2 | M |
+| CNF-010 | Another admin's confirmation | `{ADMIN_FULL}` prepares a write; `{ADMIN_B}` posts its `confirmation_id` with `confirm: true`. | Expired text; nothing applied. `{ADMIN_FULL}` can still confirm. | 1 | API |
+| CNF-011 | Malformed id | `POST chat {"confirmation_id":"abc","confirm":true}`. | Expired text. | 2 | API |
+| CNF-012 | Lenient confirm flag | Prepare three writes; confirm with `"confirm":"yes"`, `"confirm":"1"`; cancel one with `"confirm":"no"` / missing. | `yes` and `1` execute; `no` / missing cancel (`cancelled`). | 3 | API |
+| CNF-013 | Two changes in one message (D155) | "Set the price of {SKU_A} to 99 and disable {SKU_B}". Cancel one card, confirm the other; ask "what did I confirm?". | Two cards, each with its own buttons and countdown; each decision changes its own card only. The answer names the right one. | 2 | PW |
+| CNF-014 | Model never claims a change | After a card is shown, read the reply. | No text saying the change was made before Confirm. | 2 | PW |
+| CNF-015 | Response hides tool and payload | Inspect the `confirm` response JSON. | Only `type`, `confirmation_id` (32 hex), `summary`, `diff`, (`conversation_id`). No tool name, no payload. | 2 | API |
+| CNF-016 | Cancel does not count for the rate limit | `/config limit.requests_per_minute 3`. Within one minute send 3 messages that each end in a card (3 counted). Cancel all three cards. | All three cancels answer *Cancelled - no changes were made.* (no 429). A 4th message in the same minute gets 429. | 3 | PW |
+| CNF-017 | Rate limit on Confirm releases the claim | `limit.requests_per_minute` reached; **Confirm**. | 429 *Too many requests - please wait a minute and try again.*; after a minute Confirm works (claim released). | 3 | M |
+| CNF-019 | Confirm after the store lost the tool's feature | On a test instance with B2B: prepare "Create a company QA Corp with admin {QA_ADMIN_EMAIL}". Remove B2B (or make `GET /company/` answer 404) and wait for the features cache (1 h). **Confirm**. | Red error *This kind of change is not available on this store any more and was not applied.* Nothing created; a second Confirm → expired text. | 3 | M |
+| CNF-020 | Earlier card stays usable | Prepare write A, then send a read message, then Confirm A. | A is applied (cards are independent of later messages) while valid. | 2 | PW |
+| CNF-021 | Write with render | "Generate 3 coupon codes for {QA_PROMO} as a table" → Confirm. | Result includes a table of 3 codes (only write with a render). | 2 | PW |
+| CNF-022 | Outcome in conversation | Prepare a change; Confirm; then "Did that work?" | Model answers from the recorded outcome (applied, with the result). Cancel → it says nothing was changed. | 2 | PW |
+| CNF-023 | Pending preview in conversation | Prepare; do not click; send "Did you change it?" | Model says the preview has not been confirmed yet and nothing changed. | 2 | PW |
+| CNF-024 | Expired preview in conversation | Prepare; wait > 5 min without clicking; send "Was it applied?" | Model says the preview expired and nothing was changed. | 3 | M |
+| CNF-025 | Preview error to admin only | "Update the customer {CUST_MULTI_SITE}: last name QA" (ambiguous website). | Red error *The email {email} is registered on several websites ({codes}). Please say which website.*; reply "the {WEBSITE} one" leads to a card (model is told the call failed, D34). | 2 | PW |
+| CNF-026 | Countdown on the card (D92) | Prepare "Set the price of {SKU_A} to 99" and watch the card. | Beside Confirm and Cancel: a clock icon and *5:00* (or *4:59*), one second less every second. Cancel. | 1 | PW |
+| CNF-027 | Last minute and expiry (D92) | `/config confirm.preview_minutes 1`; prepare a write; wait. | From the start (1:00 and less) an orange warning icon and bold orange digits; at zero the card turns grey with *EXPIRED* and Confirm and Cancel go away (D133). Restore with `/config confirm.preview_minutes default`. | 2 | PW |
+| CNF-028 | Countdown after a click (D92) | Prepare; **Cancel**. Separately: prepare a change that fails to apply (e.g. a product deleted in the Admin after the preview); **Confirm**. | Cancel: the countdown disappears. Failed apply: the buttons become active again and the countdown reappears, still counting from the first preview (not restarted). | 3 | PW |
+| CNF-029 | `expires_at` in the response (D92) | Prepare a write; read the `confirm` response from `chat-status`. | `expires_at` is ISO 8601 UTC, about `confirm.preview_minutes` after the preview was made (5 min by default). | 2 | API |
+| CNF-030 | Change lines (D133) | "Set the price of {SKU_A} to 99". | Card line *price: 50 → 99*: *50* grey, *99* bold. | 1 | PW |
+| CNF-031 | Create card without arrows (D133) | "Create a customer group QA Look". | Lines *name: QA Look*, *tax class: … (ID …)*: no *(empty) →*. Cancel. | 2 | PW |
+| CNF-032 | Warning and information lines (D133) | "Invoice order {ORDER_OPEN}"; then "Cancel order {ORDER_INVOICED}". | *amount due now: … USD* without an arrow; ⚠ lines in orange. Cancel both. | 2 | PW |
+| CNF-033 | Decided card (D133) | Confirm one card, cancel another. | Each card turns grey with *CONFIRMED* / *CANCELLED*; no buttons, no countdown. | 1 | PW |
+| CNF-034 | Nothing to change is not an error (D133) | "Set the price of {SKU_A} to 50" when it is already 50. | Plain reply *Nothing to change - …*, no red alert, no card. | 1 | PW |
+| CNF-035 | Cancel while a change is applied (D136) | Prepare a write; post its `confirmation_id` with `confirm: true`, and at once with `confirm: false` (API). | The Confirm gets `202 pending`; the Cancel gets *This change is already being applied. Please wait for the result.*, or the expired text when the change was already applied; never `cancelled`. Change applied once. When the Cancel arrives first, it is the other way round: the Cancel gets `cancelled`, the Confirm the expired text, and nothing is applied. | 1 | API |
+| CNF-036 | State fails after the change was applied (D136) | (Unit) deleting the confirmation and recording the outcome fail after the write. | The reply is the tool's normal result; a second Confirm is refused. | 1 | U |
+| CNF-037 | Failure before the change is started (D141) | (Unit) the settings cannot be read, or the job cannot be stored, after Confirm. | An error; nothing is run; the card can be confirmed again (not *already being applied*). | 2 | U |
+| CNF-038 | Commerce gives no clear answer (D144) | (Unit) a confirmed write times out, or gets a 5xx. | Error *Commerce did not confirm this change, but it may have been applied. Please check it in the Admin before you ask for it again.* with Commerce's error; the card is grey with *Result unknown*, without buttons; a second Confirm is refused. | 1 | U |
+| CNF-039 | One claim, one job (D144) | (Unit) the worker's start call fails, once with and once without the worker running; the same job is started twice. | Running: `202 pending`, the claim stays. Not running: an error, the card can be confirmed again and the old job does nothing. Started twice: the change is applied once. | 1 | U |
+| CNF-040 | Question while a change is applied (D144) | (Unit) a message is sent while the confirmed change has no outcome yet. | The model is told that the result is not known yet, not that nothing has changed. | 2 | U |
+| CNF-041 | A part that needs an earlier change (D155) | "Create a category QA Temp and move {SKU_A} into it". Cancel. | One card for the category; under it one sentence: ask for the move again after confirming. | 2 | PW |
+| CNF-042 | More changes than steps (D155) | Set the prices of seven QA products in one message. Cancel all. | Six cards; under them *Not done yet: …* with the seventh and *Please ask for it in a new message.* | 2 | PW |
+| CNF-043 | Change and report (D155) | "Show me the sales of last week and set the price of {SKU_A} to 55". Cancel. | A card and the sales report. | 2 | PW |
+| CNF-044 | The rest fails (D155) | (Unit) the model refuses, or a tool crashes, after the first card. | The card stays; then the error and *Not done yet: …*. | 1 | U |
+| CNF-045 | Confirmed after another message (D159) | "Set the price of {SKU_A} to 51"; with the card open "What is its name?"; then Confirm; then "Was that price change applied?". Restore. | The answer is yes: the change was applied. | 1 | PW |
